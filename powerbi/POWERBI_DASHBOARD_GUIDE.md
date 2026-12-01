@@ -1,344 +1,205 @@
-# Power BI Dashboard — Blinkit Data Analysis
+# Power BI Dashboard — Blinkit (Easy 2-Page Guide)
 
-## What you will build
+Build a simple 2-page dashboard:
+- **Page 1 — Sales Overview:** revenue, orders, categories, hourly trend
+- **Page 2 — Delivery & Marketing:** on-time %, delay reasons, ROAS
 
-Five interactive report pages connected by slicers and drill-through:
-
-| Page | What it shows |
-|---|---|
-| 1. Executive Overview | Top-level KPIs at a glance |
-| 2. Sales & Revenue | Revenue trends, categories, payment methods |
-| 3. Customer Insights | Segments, RFM, growth, feedback |
-| 4. Delivery Performance | On-time %, delays, partner performance |
-| 5. Marketing ROI | ROAS, CTR, channel and campaign breakdown |
+No prior Power BI knowledge needed. Just follow the steps in order.
 
 ---
 
-## Step 1 — Load the data
+## STEP 1 — Load the data (5 minutes)
 
-1. Open Power BI Desktop → **Home → Get Data → Text/CSV**
-2. Load all 7 files one by one:
+1. Open **Power BI Desktop**
+2. Click **Home → Get Data → Text/CSV**
+3. Pick the file `data/blinkit_orders.csv` → click **Load**
+4. Repeat for all 7 files (Get Data → Text/CSV each time):
 
-| File | Rename to |
-|---|---|
-| blinkit_customers.csv | Customers |
-| blinkit_orders.csv | Orders |
-| blinkit_order_items.csv | OrderItems |
-| blinkit_products.csv | Products |
-| blinkit_delivery_performance.csv | DeliveryPerformance |
-| blinkit_marketing_performance.csv | MarketingPerformance |
-| blinkit_customer_feedback.csv | CustomerFeedback |
-
----
-
-## Step 2 — Transform data (Power Query)
-
-Open **Transform Data** for each table:
-
-**Orders table**
-- Change `order_date` → Date/Time type
-- Add column: `Order Month` = `Date.ToText([order_date], "yyyy-MM")`
-- Add column: `Hour of Day` = `Time.Hour(DateTime.Time([order_date]))`
-- Add column: `Day of Week` = `Date.DayOfWeekName([order_date])`
-
-**MarketingPerformance table**
-- Add column: `CTR %` = `[clicks] / [impressions] * 100`
-- Add column: `Conversion Rate %` = `[conversions] / [clicks] * 100`
-- Add column: `CPA` = `[spend] / [conversions]`
-
-**OrderItems table**
-- Add column: `Line Total` = `[quantity] * [unit_price]`
-
-Click **Close & Apply** when done.
+| # | File (from data folder) | Table name in Power BI |
+|---|---|---|
+| 1 | blinkit_orders.csv | Orders |
+| 2 | blinkit_customers.csv | Customers |
+| 3 | blinkit_order_items.csv | OrderItems |
+| 4 | blinkit_products.csv | Products |
+| 5 | blinkit_delivery_performance.csv | DeliveryPerformance |
+| 6 | blinkit_marketing_performance.csv | MarketingPerformance |
+| 7 | blinkit_customer_feedback.csv | CustomerFeedback |
 
 ---
 
-## Step 3 — Build the data model (Star Schema)
+## STEP 2 — Connect the tables (2 minutes)
 
-Go to **Model view** and create these relationships:
+1. Click the **Model view** icon (left sidebar, looks like tables)
+2. Drag from one table to another to connect them:
 
 ```
-Orders ──────────────── Customers       (Orders[customer_id] → Customers[customer_id])
-Orders ──────────────── DeliveryPerf    (Orders[order_id]    → DeliveryPerf[order_id])
-Orders ──────────────── CustomerFeedback(Orders[order_id]    → CustomerFeedback[order_id])
-OrderItems ─────────── Orders           (OrderItems[order_id] → Orders[order_id])
-OrderItems ─────────── Products         (OrderItems[product_id] → Products[product_id])
+Orders[customer_id]      →  Customers[customer_id]
+Orders[order_id]         →  DeliveryPerformance[order_id]
+Orders[order_id]         →  CustomerFeedback[order_id]
+OrderItems[order_id]     →  Orders[order_id]
+OrderItems[product_id]  →  Products[product_id]
 ```
 
-All relationships are **Many-to-One**, **Single** direction cross-filter.
+That's it. Power BI sets each link to **Many-to-One** automatically — leave it as is.
 
 ---
 
-## Step 4 — Create DAX Measures
+## STEP 3 — Create the measures (5 minutes)
 
-Create a blank table called `_Measures` to keep them organised.
+1. Click **Home → New measure** for each one below
+2. Paste the formula, press Enter
 
 ```dax
--- ── Core Revenue ────────────────────────────────────────
-Total Revenue =
-    SUM(Orders[order_total])
+Total Revenue = SUM(Orders[order_total])
 
-Total Orders =
-    COUNTROWS(Orders)
+Total Orders = COUNTROWS(Orders)
 
-Avg Order Value =
-    AVERAGE(Orders[order_total])
-
-Total Customers =
-    COUNTROWS(Customers)
-
--- ── Delivery ────────────────────────────────────────────
-On-Time Deliveries =
-    CALCULATE(
-        COUNTROWS(DeliveryPerformance),
-        DeliveryPerformance[delivery_status] = "On Time"
-    )
+Avg Order Value = AVERAGE(Orders[order_total])
 
 On-Time % =
-    DIVIDE(
-        [On-Time Deliveries],
-        COUNTROWS(DeliveryPerformance),
-        0
-    ) * 100
+DIVIDE(
+    CALCULATE(COUNTROWS(DeliveryPerformance),
+        DeliveryPerformance[delivery_status] = "On Time"),
+    COUNTROWS(DeliveryPerformance), 0) * 100
 
-Avg Delay Minutes =
-    AVERAGE(DeliveryPerformance[delivery_time_minutes])
+Total Ad Spend = SUM(MarketingPerformance[spend])
 
--- ── Marketing ───────────────────────────────────────────
-Total Ad Spend =
-    SUM(MarketingPerformance[spend])
+Marketing Revenue = SUM(MarketingPerformance[revenue_generated])
 
-Marketing Revenue =
-    SUM(MarketingPerformance[revenue_generated])
+ROAS = DIVIDE([Marketing Revenue], [Total Ad Spend], 0)
 
-Overall ROAS =
-    DIVIDE([Marketing Revenue], [Total Ad Spend], 0)
+Category Revenue = SUMX(OrderItems, OrderItems[quantity] * OrderItems[unit_price])
 
-Total Conversions =
-    SUM(MarketingPerformance[conversions])
-
-Overall CTR % =
-    DIVIDE(
-        SUM(MarketingPerformance[clicks]),
-        SUM(MarketingPerformance[impressions]),
-        0
-    ) * 100
-
--- ── Customer ─────────────────────────────────────────────
-Avg Rating =
-    AVERAGE(CustomerFeedback[rating])
-
-Positive Feedback % =
-    DIVIDE(
-        CALCULATE(COUNTROWS(CustomerFeedback), CustomerFeedback[sentiment] = "Positive"),
-        COUNTROWS(CustomerFeedback),
-        0
-    ) * 100
-
--- ── Category Revenue ─────────────────────────────────────
-Category Revenue =
-    SUMX(
-        OrderItems,
-        OrderItems[quantity] * OrderItems[unit_price]
-    )
-
--- ── MoM Revenue Growth ───────────────────────────────────
-MoM Revenue Growth % =
-    VAR current_month = [Total Revenue]
-    VAR prev_month =
-        CALCULATE(
-            [Total Revenue],
-            DATEADD(Orders[order_date], -1, MONTH)
-        )
-    RETURN
-        DIVIDE(current_month - prev_month, prev_month, BLANK()) * 100
+Units Sold = SUM(OrderItems[quantity])
 ```
 
 ---
 
-## Step 5 — Build the report pages
+## STEP 4 — Build Page 1: Sales Overview (10 minutes)
+
+1. Click the **+** at the bottom to create a new page
+2. Double-click the page name, rename it to **Sales Overview**
+
+**A. Five KPI cards across the top**
+
+For each: click **Visualizations → Card** (the icon that looks like a number), then drag the field/measure into the **Field** box:
+
+| Card | Field |
+|---|---|
+| 1 | Total Revenue |
+| 2 | Total Orders |
+| 3 | Avg Order Value |
+| 4 | Total Customers (drag Customers[customer_id], it counts) |
+| 5 | Avg Rating (drag CustomerFeedback[rating], set to Average in the dropdown on the field) |
+
+**B. Monthly revenue line chart**
+
+1. Visualizations → **Line chart**
+2. X-axis: **Orders[order_date]** (Power BI auto-groups by month)
+3. Y-axis: **Total Revenue** measure
+4. Title it "Monthly Revenue"
+
+**C. Revenue by category bar chart**
+
+1. Visualizations → **Clustered bar chart**
+2. Y-axis: **Products[category]**
+3. X-axis: **Category Revenue**
+4. Turn on **Data labels** (Format pane → Data labels → On)
+5. Click the chart's **… menu → Sort axis → Category Revenue** (descending)
+
+**D. Orders by hour column chart**
+
+1. Visualizations → **Clustered column chart**
+2. X-axis: **Orders[order_date]** → click the dropdown on the field → choose **Hour** (or drag Orders[order_date] and change Date/Time hierarchy to hour)
+3. Y-axis: **Total Orders**
+
+**E. Payment method donut**
+
+1. Visualizations → **Donut chart**
+2. Legend: **Orders[payment_method]**
+3. Values: **Total Orders**
 
 ---
 
-### Page 1 — Executive Overview
+## STEP 5 — Build Page 2: Delivery & Marketing (10 minutes)
 
-**Background colour:** #F5F5F5
+Click **+** again, rename the page **Delivery & Marketing**.
 
-**KPI Cards (top row)** — use the Card visual for each:
-- Total Revenue (format: ₹ #,##0)
-- Total Orders
-- On-Time %
-- Avg Rating
-- Overall ROAS
+**A. Three KPI cards across the top**
 
-**Line Chart — Monthly Revenue Trend**
-- X-axis: Orders[Order Month]
-- Y-axis: [Total Revenue]
-- Title: "Revenue Over Time"
+| Card | Field |
+|---|---|
+| 1 | On-Time % |
+| 2 | Marketing Revenue |
+| 3 | ROAS |
 
-**Donut Chart — Customer Segments**
-- Values: [Total Customers]
-- Legend: Customers[customer_segment]
-- Colours: Premium=Green, Regular=Blue, New=Orange, Inactive=Red
+**B. Delivery status donut**
 
-**Slicers (right panel)**
-- Orders[Order Month] — dropdown
-- Customers[customer_segment] — list
-- Orders[payment_method] — list
+1. Visualizations → **Donut chart**
+2. Legend: **DeliveryPerformance[delivery_status]**
+3. Values: count of **DeliveryPerformance[order_id]**
 
----
+**C. Delay reasons bar chart**
 
-### Page 2 — Sales & Revenue
+1. Visualizations → **Clustered bar chart**
+2. Y-axis: **DeliveryPerformance[reasons_if_delayed]**
+3. X-axis: count of **DeliveryPerformance[order_id]**
+4. Add a **Visual filter**: drag **DeliveryPerformance[delivery_status]** to the Filters pane, keep only **Delayed / Slightly Delayed / Significantly Delayed** (exclude blanks)
 
-**Clustered Bar Chart — Revenue by Category**
-- Y-axis: Products[category]
-- X-axis: [Category Revenue]
-- Sort: descending by revenue
-- Data labels: on
+**D. ROAS by campaign bar chart**
 
-**Line & Clustered Column — Orders by Hour**
-- X-axis: Orders[Hour of Day]
-- Column: [Total Orders]
-- Line: [Avg Order Value]
+1. Visualizations → **Clustered bar chart**
+2. Y-axis: **MarketingPerformance[campaign_name]**
+3. X-axis: **ROAS**
+4. Sort by ROAS descending
+5. Format the visual: X-axis → set **Min = 0** so the scale is honest
 
-**Clustered Column — Revenue by Day of Week**
-- X-axis: Orders[Day of Week]
-- Y-axis: [Total Revenue]
-- Sort: Mon → Sun
+**E. Spend vs revenue scatter chart**
 
-**Matrix — Top 10 Products**
-- Rows: Products[product_name], Products[category]
-- Values: [Category Revenue], Units Sold = SUM(OrderItems[quantity])
-- Conditional formatting on revenue column (data bars)
+1. Visualizations → **Scatter chart**
+2. X-axis: **Total Ad Spend**
+3. Y-axis: **Marketing Revenue**
+4. Legend: **MarketingPerformance[channel]**
+5. Size: sum of **MarketingPerformance[conversions]**
 
-**Slicers:** Date range, Category, Payment method
+**F. Slicers (so the pages are interactive)**
+
+Add on both pages: click **Visualizations → Slicer**
+- **Orders[order_date]** (between/dropdown style)
+- **Customers[customer_segment]**
+- **Orders[payment_method]**
+
+Now clicking a slicer filters every chart on the page.
 
 ---
 
-### Page 3 — Customer Insights
+## STEP 6 — Make it look good (3 minutes)
 
-**KPI Cards**
-- Total Customers
-- Avg Order Value
-- Avg Lifetime Value = AVERAGEX(Customers, Customers[total_orders] * Customers[avg_order_value])
-- Avg Rating
-
-**Stacked Bar — Feedback Sentiment by Category**
-- Y-axis: CustomerFeedback[feedback_category]
-- X-axis: count of feedback_id
-- Legend: CustomerFeedback[sentiment]
-- Colours: Positive=Green, Neutral=Yellow, Negative=Red
-
-**Clustered Column — Customers by Segment**
-- X-axis: customer_segment
-- Y-axis: count of customer_id
-
-**Area Chart — Customer Registration Growth**
-- X-axis: Customers[registration_date] (month level)
-- Y-axis: count of customer_id
-
-**Table — Customer Segment Summary**
-- Columns: Segment | Customer Count | Avg Orders | Avg Order Value | Avg Rating
-- Conditional formatting on Avg Rating
+1. Select all cards → Format → set **Background** to light grey, add a subtle border
+2. Click a blank area → **Format page → Background → #F5F5F5**
+3. Insert → Text box → type a page title at the top, font size 24, bold
+4. View → **Page size → 1280 x 720** (fits most screens)
+5. Use green (#4CAF50) for positive numbers, red (#F44336) for negative ones
 
 ---
 
-### Page 4 — Delivery Performance
+## STEP 7 — Save and share (1 minute)
 
-**Gauge — On-Time Delivery %**
-- Value: [On-Time %]
-- Min: 0, Max: 100
-- Target: 90
-- Colour zones: 0-70=Red, 70-85=Orange, 85-100=Green
-
-**KPI Cards**
-- On-Time %
-- Avg Delay Minutes
-- Total Deliveries
-
-**Column Chart — On-Time % by Month**
-- X-axis: DeliveryPerformance[promised_time] (month)
-- Y-axis: [On-Time %]
-- Reference line at 90%
-
-**Bar Chart — Top Delay Reasons**
-- Y-axis: DeliveryPerformance[reasons_if_delayed]
-- X-axis: Count of order_id
-- Filter: delivery_status = "Delayed"
-
-**Scatter Chart — Distance vs Delay**
-- X-axis: DeliveryPerformance[distance_km]
-- Y-axis: DeliveryPerformance[delivery_time_minutes]
-- Legend: DeliveryPerformance[delivery_status]
-- Play axis: promised_time (month)
-
-**Table — Partner Performance**
-- Columns: Partner ID | Deliveries | On-Time % | Avg Delay | Avg Distance
-- Conditional formatting: On-Time % data bars
+1. **File → Save As** → `Blinkit_Dashboard.pbix`
+2. To publish online: **Home → Publish** → choose your workspace
+3. In Power BI Service, click **Share** to send the link
 
 ---
 
-### Page 5 — Marketing ROI
+## Numbers to expect (sanity check)
 
-**KPI Cards (top row)**
-- Total Ad Spend
-- Marketing Revenue
-- Overall ROAS
-- Overall CTR %
-- Total Conversions
+| Metric | Value |
+|---|---|
+| Total Revenue | ~₹1.1 Crore |
+| Total Orders | 5,000 |
+| On-Time % | 69.4% |
+| ROAS | 1.97x |
+| Top delay reason | Traffic |
+| Top category | Dairy & Breakfast |
 
-**Horizontal Bar Chart — ROAS by Campaign**
-- Y-axis: MarketingPerformance[campaign_name]
-- X-axis: [Overall ROAS]
-- Reference line at 1 (break-even) and 3 (good ROAS)
-- Conditional colour: < 1 = Red, 1–3 = Orange, > 3 = Green
-
-**Clustered Column — CTR & Conversion Rate by Channel**
-- X-axis: MarketingPerformance[channel]
-- Y-axis: [Overall CTR %] and [Conversion Rate %]
-
-**Scatter Chart — Spend vs Revenue by Campaign**
-- X-axis: [Total Ad Spend]
-- Y-axis: [Marketing Revenue]
-- Size: [Total Conversions]
-- Legend: MarketingPerformance[channel]
-- Reference line: Y = X (break-even)
-
-**Matrix Heatmap — ROAS by Channel × Audience**
-- Rows: MarketingPerformance[target_audience]
-- Columns: MarketingPerformance[channel]
-- Values: [Overall ROAS]
-- Background colour: conditional formatting (low=red, high=green)
-
-**Slicers:** Channel, Target Audience, Campaign Name
-
----
-
-## Step 6 — Formatting tips
-
-- Use **Blinkit brand colours**: #4CAF50 (green), #FFCC00 (yellow), #212121 (dark)
-- Set canvas size: **1280 × 720** (16:9) in View → Page Size
-- Add a **header bar** on each page: Rectangle shape, fill #212121, white text with page name
-- Enable **drill-through** on the Customer Segments page: right-click a segment → drill through to a customer detail page
-- Use **bookmarks** to toggle between chart views (e.g. revenue by category vs by brand)
-- Add a **navigation bar** using Buttons → Page Navigator
-
----
-
-## Step 7 — Publish
-
-1. **File → Save As** → name it `Blinkit_Dashboard.pbix`
-2. **Home → Publish** → select your workspace in Power BI Service
-3. In Power BI Service: set a **scheduled refresh** if connecting to live data
-4. Share the dashboard link or embed in a presentation
-
----
-
-## Key Insights to Highlight on the Dashboard
-
-- Revenue peak hour: **8 AM** — good for flash-sale push notifications
-- Best performing day: **Sunday** — schedule weekend campaigns
-- On-time delivery: **69.4%** — below the 90% industry target, Traffic is the #1 cause
-- Top ROAS channel: **Email** — highest return per rupee spent
-- RFM Champions: **~423 customers** — target for loyalty rewards
-- Avg rating: **3.34/5** — Delivery and App Experience are the lowest-rated categories
+If your cards show these numbers, everything loaded correctly.
